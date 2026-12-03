@@ -17,6 +17,7 @@ final class CameraManager: NSObject, ObservableObject,
     )
 
     private var isConfigured = false
+    private var captureStartTime: TimeInterval = 0
 
     @Published var isRunning = false
     @Published var isCapturing = false
@@ -161,6 +162,8 @@ final class CameraManager: NSObject, ObservableObject,
         isCapturing = true
         statusMessage = "撮影中..."
 
+        captureStartTime = ProcessInfo.processInfo.systemUptime
+
         sessionQueue.async {
 
             guard self.session.isRunning else {
@@ -205,22 +208,32 @@ final class CameraManager: NSObject, ObservableObject,
         didFinishProcessingPhoto photo: AVCapturePhoto,
         error: Error?
     ) {
-
+        
         if let error = error {
             finishCapture(error.localizedDescription)
             return
         }
-
+        
         guard let imageData = photo.fileDataRepresentation() else {
             finishCapture("画像データの取得に失敗")
             return
         }
-
+        
+        let elapsed =
+        ProcessInfo.processInfo.systemUptime
+        - captureStartTime
+        
         print("撮影データサイズ: \(imageData.count) bytes")
-
+        
+        print(
+            String(
+                format: "写真データ取得まで: %.1f ms",
+                elapsed * 1000
+            )
+        )
+        
         savePhoto(imageData)
     }
-
     // MARK: - 写真アプリに保存
 
     private func savePhoto(_ imageData: Data) {
@@ -249,6 +262,18 @@ final class CameraManager: NSObject, ObservableObject,
             }) { success, error in
 
                 if success {
+
+                    let elapsed =
+                        ProcessInfo.processInfo.systemUptime
+                        - self.captureStartTime
+
+                    print(
+                        String(
+                            format: "写真保存完了まで: %.1f ms",
+                            elapsed * 1000
+                        )
+                    )
+
                     self.finishCapture("写真を保存しました！")
                 } else {
                     self.finishCapture(
