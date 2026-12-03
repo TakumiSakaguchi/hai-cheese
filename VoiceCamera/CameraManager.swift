@@ -18,6 +18,12 @@ final class CameraManager: NSObject, ObservableObject,
 
     private var isConfigured = false
     private var captureStartTime: TimeInterval = 0
+    
+    private var cameraDevice: AVCaptureDevice?
+
+    private let maximumAppZoom: CGFloat = 3.0
+
+    @Published private(set) var zoomFactor: CGFloat = 1.0
 
     @Published var isRunning = false
     @Published var isCapturing = false
@@ -109,10 +115,33 @@ final class CameraManager: NSObject, ObservableObject,
 
                     self.photoOutput.maxPhotoQualityPrioritization =
                         .quality
+                    
+                    
+                    // MARK: - ズーム性能の確認
+
+                    print("----- ズーム性能 -----")
+
+                    print("現在の倍率: \(camera.videoZoomFactor)")
+
+                    print("最小倍率: \(camera.minAvailableVideoZoomFactor)")
+
+                    print("最大倍率: \(camera.maxAvailableVideoZoomFactor)")
+
+                    print("フォーマット最大倍率: \(camera.activeFormat.videoMaxZoomFactor)")
+
+                    print("アップスケーリング開始倍率: \(camera.activeFormat.videoZoomFactorUpscaleThreshold)")
+
+                    print("画角: \(camera.activeFormat.videoFieldOfView) 度")
+
+                    print("--------------------")
+
 
                     self.session.commitConfiguration()
 
+                    self.cameraDevice = camera
+
                     self.isConfigured = true
+                    
 
                 } catch {
                     self.updateStatus(error.localizedDescription)
@@ -134,6 +163,52 @@ final class CameraManager: NSObject, ObservableObject,
             }
         }
     }
+    
+    
+    // MARK: - ズーム制御
+
+    func setZoom(_ factor: CGFloat) {
+
+        sessionQueue.async {
+
+            guard let camera = self.cameraDevice else {
+                return
+            }
+
+            let minZoom = camera.minAvailableVideoZoomFactor
+
+            let maxZoom = min(
+                camera.maxAvailableVideoZoomFactor,
+                self.maximumAppZoom
+            )
+
+            let newZoom = max(
+                minZoom,
+                min(factor, maxZoom)
+            )
+
+            do {
+
+                try camera.lockForConfiguration()
+
+                camera.videoZoomFactor = newZoom
+
+                camera.unlockForConfiguration()
+
+                DispatchQueue.main.async {
+
+                    self.zoomFactor = newZoom
+                }
+
+            } catch {
+
+                print(
+                    "ズーム設定エラー: \(error.localizedDescription)"
+                )
+            }
+        }
+    }
+
 
     // MARK: - カメラ停止
 

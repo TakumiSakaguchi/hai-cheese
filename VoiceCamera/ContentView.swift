@@ -6,141 +6,132 @@ import AVFoundation
 struct ContentView: View {
 
     @StateObject private var cameraManager = CameraManager()
-
     @StateObject private var speechManager = SpeechManager()
 
     @Environment(\.scenePhase) private var scenePhase
 
+    // ピンチ操作開始時の倍率
+    @State private var pinchStartZoom: CGFloat? = nil
+
+    private let zoomOptions: [CGFloat] = [
+        1.0, 1.5, 2.0
+    ]
+
     var body: some View {
 
-        VStack(spacing: 12) {
+        VStack(spacing: 6) {
 
-            Text("はいチーズ")
-                .font(.largeTitle)
-                .fontWeight(.bold)
+            // MARK: - カメラプレビュー
 
-            // カメラプレビュー
+            CameraPreview(
+                session: cameraManager.session
+            )
+            .frame(
+                maxWidth: .infinity,
+                maxHeight: .infinity
+            )
+            .clipped()
+            .gesture(
+                MagnifyGesture()
 
-            CameraPreview(session: cameraManager.session)
-                .aspectRatio(3.0 / 4.0, contentMode: .fit)
-                .clipShape(
-                    RoundedRectangle(cornerRadius: 16)
-                )
+                    .onChanged { value in
 
-            // カメラ状態
+                        if pinchStartZoom == nil {
+                            pinchStartZoom =
+                                cameraManager.zoomFactor
+                        }
 
-            HStack(spacing: 8) {
+                        let baseZoom =
+                            pinchStartZoom ?? 1.0
 
-                Circle()
-                    .fill(
-                        cameraManager.isRunning
-                        ? Color.green
-                        : Color.gray
+                        let sensitivity: CGFloat = 0.5
+
+                        let newZoom =
+                            baseZoom * pow(
+                                value.magnification,
+                                sensitivity
+                            )
+
+                        cameraManager.setZoom(newZoom)
+                    }
+
+                    .onEnded { _ in
+                        pinchStartZoom = nil
+                    }
+            )
+
+            // MARK: - 音声認識状態
+
+            .overlay(alignment: .top) {
+
+                HStack(spacing: 6) {
+
+                    Image(
+                        systemName: speechManager.isListening
+                        ? "mic.fill"
+                        : "mic.slash.fill"
                     )
-                    .frame(width: 10, height: 10)
 
-                Text(
-                    cameraManager.isRunning
-                    ? "内側カメラ起動中"
-                    : "カメラ停止中"
-                )
-            }
-            .font(.caption)
-
-            // 音声認識状態
-
-            HStack(spacing: 8) {
-
-                Image(
-                    systemName: speechManager.isListening
-                    ? "mic.fill"
-                    : "mic.slash.fill"
-                )
+                    Text(
+                        speechManager.isListening
+                        ? "音声認識中"
+                        : "音声認識待機中"
+                    )
+                }
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(
                     speechManager.isListening
                     ? Color.green
                     : Color.gray
                 )
-
-                Text(speechManager.statusMessage)
-                    .font(.caption)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color.black.opacity(0.6))
+                .clipShape(Capsule())
+                .padding(.top, 8)
+                .allowsHitTesting(false)
             }
 
-            // 認識結果
+            // MARK: - 下部操作エリア
 
             VStack(spacing: 4) {
 
-                Text("音声認識結果")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 12) {
 
-                Text(
-                    speechManager.recognizedText.isEmpty
-                    ? "音声入力待ち..."
-                    : speechManager.recognizedText
-                )
-                .font(.headline)
-                .lineLimit(2)
+                    ForEach(zoomOptions, id: \.self) { factor in
 
-                Text(speechManager.recognitionMode)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(8)
-            .background(Color.gray.opacity(0.12))
-            .clipShape(
-                RoundedRectangle(cornerRadius: 12)
-            )
-
-            // 手動シャッター
-
-            Button {
-
-                cameraManager.capturePhoto()
-
-            } label: {
-
-                ZStack {
-
-                    Circle()
-                        .strokeBorder(
-                            Color.primary,
-                            lineWidth: 3
-                        )
-                        .frame(width: 66, height: 66)
-
-                    Circle()
-                        .fill(Color.primary)
-                        .frame(width: 52, height: 52)
+                        zoomButton(factor)
+                    }
                 }
+
+                Text("「はいチーズ」で撮影")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(.white)
+
+                Text(cameraManager.statusMessage)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.gray)
             }
-            .disabled(
-                !cameraManager.isRunning
-                || cameraManager.isCapturing
-            )
-            .opacity(
-                cameraManager.isCapturing
-                || !cameraManager.isRunning
-                ? 0.4 : 1.0
-            )
-            .accessibilityLabel("写真を撮影")
+            .padding(.bottom, 6)
 
-            // 撮影結果
-
-            Text(cameraManager.statusMessage)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            Spacer(minLength: 0)
         }
-        .padding()
+        .frame(
+            maxWidth: .infinity,
+            maxHeight: .infinity
+        )
+        .background(
+            Color.black.ignoresSafeArea()
+        )
+        .preferredColorScheme(.dark)
+
+        // MARK: - アプリ起動
+
         .onAppear {
 
             speechManager.onTrigger = {
-                [weak cameraManager] in
+                [weak manager = cameraManager] in
 
-                cameraManager?.capturePhoto()
+                manager?.capturePhoto()
             }
 
             cameraManager.startCamera()
@@ -149,6 +140,9 @@ struct ContentView: View {
                 speechManager.startListening()
             }
         }
+
+        // MARK: - アプリ状態の変化
+
         .onChange(of: scenePhase) { _, newPhase in
 
             if newPhase == .active {
@@ -162,11 +156,60 @@ struct ContentView: View {
                 cameraManager.stopCamera()
             }
         }
+
         .onDisappear {
 
             speechManager.stopListening()
             cameraManager.stopCamera()
         }
+    }
+
+    // MARK: - 倍率ボタン
+
+    private func zoomButton(
+        _ factor: CGFloat
+    ) -> some View {
+
+        let nearestFactor = zoomOptions.min {
+            abs($0 - cameraManager.zoomFactor)
+            < abs($1 - cameraManager.zoomFactor)
+        }
+
+        let isSelected = nearestFactor == factor
+
+        let displayFactor = isSelected
+            ? cameraManager.zoomFactor
+            : factor
+
+        return Button {
+
+            cameraManager.setZoom(factor)
+
+        } label: {
+
+            Text(
+                String(
+                    format: "%.1f×",
+                    Double(displayFactor)
+                )
+            )
+            .font(.system(size: 13, weight: .semibold))
+            .monospacedDigit()
+            .foregroundStyle(
+                isSelected ? Color.yellow : Color.white
+            )
+            .frame(width: 36, height: 36)
+            .background(
+                isSelected
+                ? Color.white.opacity(0.22)
+                : Color.white.opacity(0.10)
+            )
+            .clipShape(Circle())
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!cameraManager.isRunning)
     }
 }
 
@@ -176,7 +219,9 @@ struct CameraPreview: UIViewRepresentable {
 
     let session: AVCaptureSession
 
-    func makeUIView(context: Context) -> PreviewView {
+    func makeUIView(
+        context: Context
+    ) -> PreviewView {
 
         let view = PreviewView()
 
@@ -198,10 +243,12 @@ struct CameraPreview: UIViewRepresentable {
 class PreviewView: UIView {
 
     override class var layerClass: AnyClass {
+
         AVCaptureVideoPreviewLayer.self
     }
 
     var videoPreviewLayer: AVCaptureVideoPreviewLayer {
+
         layer as! AVCaptureVideoPreviewLayer
     }
 }
