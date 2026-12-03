@@ -1,4 +1,4 @@
-
+import UIKit
 import Foundation
 import Combine
 @preconcurrency import AVFoundation
@@ -28,6 +28,10 @@ final class CameraManager: NSObject, ObservableObject,
     @Published var isRunning = false
     @Published var isCapturing = false
     @Published var statusMessage = "カメラ起動待ち"
+    
+    @Published private(set) var shutterEvent = 0
+    
+    @Published private(set) var lastCapturedImage: UIImage?
 
     // MARK: - カメラ使用許可
 
@@ -349,7 +353,9 @@ final class CameraManager: NSObject, ObservableObject,
                         )
                     )
 
+                    self.updateLastCapturedImage(imageData)
                     self.finishCapture("写真を保存しました！")
+                    
                 } else {
                     self.finishCapture(
                         error?.localizedDescription
@@ -376,5 +382,34 @@ final class CameraManager: NSObject, ObservableObject,
             self.statusMessage = message
         }
     }
+    
+    // MARK: - シャッターイベント
+
+    func photoOutput(
+        _ output: AVCapturePhotoOutput,
+        didCapturePhotoFor resolvedSettings: AVCaptureResolvedPhotoSettings
+    ) {
+
+        DispatchQueue.main.async {
+
+            self.shutterEvent += 1
+        }
+    }
+    
+    // MARK: - 撮影画像の更新
+
+    private func updateLastCapturedImage(_ data: Data) {
+
+        guard let image = UIImage(data: data) else {
+            return
+        }
+
+        DispatchQueue.main.async {
+
+            self.lastCapturedImage = image
+        }
+    }
 }
+
+
 

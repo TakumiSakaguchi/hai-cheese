@@ -10,8 +10,9 @@ struct ContentView: View {
 
     @Environment(\.scenePhase) private var scenePhase
 
-    // ピンチ操作開始時の倍率
     @State private var pinchStartZoom: CGFloat? = nil
+    @State private var showFlash = false
+    @State private var showPhotoPreview = false
 
     private let zoomOptions: [CGFloat] = [
         1.0, 1.5, 2.0
@@ -33,7 +34,6 @@ struct ContentView: View {
             .clipped()
             .gesture(
                 MagnifyGesture()
-
                     .onChanged { value in
 
                         if pinchStartZoom == nil {
@@ -54,7 +54,6 @@ struct ContentView: View {
 
                         cameraManager.setZoom(newZoom)
                     }
-
                     .onEnded { _ in
                         pinchStartZoom = nil
                     }
@@ -92,6 +91,15 @@ struct ContentView: View {
                 .allowsHitTesting(false)
             }
 
+            // MARK: - 撮影フラッシュ
+
+            .overlay {
+
+                Color.white
+                    .opacity(showFlash ? 1.0 : 0.0)
+                    .allowsHitTesting(false)
+            }
+
             // MARK: - 下部操作エリア
 
             VStack(spacing: 4) {
@@ -104,17 +112,75 @@ struct ContentView: View {
                     }
                 }
 
-                Text("「はいチーズ」で撮影")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(.white)
+                HStack(spacing: 8) {
 
-                Text(cameraManager.statusMessage)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.gray)
+                    // サムネイル
+
+                    Button {
+
+                        speechManager.stopListening()
+                        showPhotoPreview = true
+
+                    } label: {
+
+                        Group {
+
+                            if let image = cameraManager.lastCapturedImage {
+
+                                Image(uiImage: image)
+                                    .resizable()
+                                    .scaledToFill()
+
+                            } else {
+
+                                ZStack {
+
+                                    Color.white.opacity(0.1)
+
+                                    Image(systemName: "photo")
+                                        .font(.system(size: 18))
+                                        .foregroundStyle(.gray)
+                                }
+                            }
+                        }
+                        .frame(width: 40, height: 40)
+                        .clipShape(
+                            RoundedRectangle(cornerRadius: 6)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(
+                        cameraManager.lastCapturedImage == nil
+                        || cameraManager.isCapturing
+                    )
+
+                    // 撮影案内
+
+                    VStack(spacing: 3) {
+
+                        Text("「はいチーズ」で撮影")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.white)
+
+                        Text(cameraManager.statusMessage)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.gray)
+                    }
+                    .frame(maxWidth: .infinity)
+
+                    // 左右のバランスを維持
+
+                    Color.clear
+                        .frame(width: 40, height: 40)
+                }
+                .padding(.horizontal, 12)
             }
             .padding(.bottom, 6)
 
         }
+
+        // MARK: - 画面全体の設定
+
         .frame(
             maxWidth: .infinity,
             maxHeight: .infinity
@@ -123,6 +189,69 @@ struct ContentView: View {
             Color.black.ignoresSafeArea()
         )
         .preferredColorScheme(.dark)
+
+        // MARK: - 撮影写真の確認
+
+        .fullScreenCover(
+            isPresented: $showPhotoPreview,
+            onDismiss: {
+
+                if scenePhase == .active {
+
+                    cameraManager.startCamera()
+                    speechManager.startListening()
+                }
+            }
+        ) {
+
+            ZStack(alignment: .topTrailing) {
+
+                Color.black
+                    .ignoresSafeArea()
+
+                if let image = cameraManager.lastCapturedImage {
+
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(
+                            maxWidth: .infinity,
+                            maxHeight: .infinity
+                        )
+                }
+
+                Button {
+
+                    showPhotoPreview = false
+
+                } label: {
+
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 32))
+                        .foregroundStyle(.white)
+                        .padding(16)
+                }
+            }
+            .onAppear {
+
+                speechManager.stopListening()
+                cameraManager.stopCamera()
+            }
+        }
+
+        // MARK: - 撮影フラッシュ制御
+
+        .onChange(of: cameraManager.shutterEvent) { _, _ in
+
+            showFlash = true
+
+            DispatchQueue.main.asyncAfter(
+                deadline: .now() + 0.30
+            ) {
+
+                showFlash = false
+            }
+        }
 
         // MARK: - アプリ起動
 
@@ -134,10 +263,14 @@ struct ContentView: View {
                 manager?.capturePhoto()
             }
 
-            cameraManager.startCamera()
+            if !showPhotoPreview {
 
-            if scenePhase == .active {
-                speechManager.startListening()
+                cameraManager.startCamera()
+
+                if scenePhase == .active {
+
+                    speechManager.startListening()
+                }
             }
         }
 
@@ -147,8 +280,11 @@ struct ContentView: View {
 
             if newPhase == .active {
 
-                cameraManager.startCamera()
-                speechManager.startListening()
+                if !showPhotoPreview {
+
+                    cameraManager.startCamera()
+                    speechManager.startListening()
+                }
 
             } else if newPhase == .background {
 
