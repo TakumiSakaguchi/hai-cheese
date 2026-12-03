@@ -7,15 +7,20 @@ struct ContentView: View {
 
     @StateObject private var cameraManager = CameraManager()
 
+    @StateObject private var speechManager = SpeechManager()
+
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some View {
 
-        VStack(spacing: 20) {
+        VStack(spacing: 12) {
 
             Text("はいチーズ")
                 .font(.largeTitle)
                 .fontWeight(.bold)
 
             // カメラプレビュー
+
             CameraPreview(session: cameraManager.session)
                 .aspectRatio(3.0 / 4.0, contentMode: .fit)
                 .clipShape(
@@ -23,6 +28,7 @@ struct ContentView: View {
                 )
 
             // カメラ状態
+
             HStack(spacing: 8) {
 
                 Circle()
@@ -39,11 +45,60 @@ struct ContentView: View {
                     : "カメラ停止中"
                 )
             }
-            .font(.subheadline)
+            .font(.caption)
 
-            // シャッターボタン
+            // 音声認識状態
+
+            HStack(spacing: 8) {
+
+                Image(
+                    systemName: speechManager.isListening
+                    ? "mic.fill"
+                    : "mic.slash.fill"
+                )
+                .foregroundStyle(
+                    speechManager.isListening
+                    ? Color.green
+                    : Color.gray
+                )
+
+                Text(speechManager.statusMessage)
+                    .font(.caption)
+            }
+
+            // 認識結果
+
+            VStack(spacing: 4) {
+
+                Text("音声認識結果")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Text(
+                    speechManager.recognizedText.isEmpty
+                    ? "音声入力待ち..."
+                    : speechManager.recognizedText
+                )
+                .font(.headline)
+                .lineLimit(2)
+
+                Text(speechManager.recognitionMode)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(8)
+            .background(Color.gray.opacity(0.12))
+            .clipShape(
+                RoundedRectangle(cornerRadius: 12)
+            )
+
+            // 手動シャッター
+
             Button {
+
                 cameraManager.capturePhoto()
+
             } label: {
 
                 ZStack {
@@ -53,11 +108,11 @@ struct ContentView: View {
                             Color.primary,
                             lineWidth: 3
                         )
-                        .frame(width: 76, height: 76)
+                        .frame(width: 66, height: 66)
 
                     Circle()
                         .fill(Color.primary)
-                        .frame(width: 62, height: 62)
+                        .frame(width: 52, height: 52)
                 }
             }
             .disabled(
@@ -71,19 +126,45 @@ struct ContentView: View {
             )
             .accessibilityLabel("写真を撮影")
 
-            // ステータスメッセージ
+            // 撮影結果
+
             Text(cameraManager.statusMessage)
-                .font(.subheadline)
+                .font(.caption)
                 .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
 
             Spacer(minLength: 0)
         }
         .padding()
         .onAppear {
+
+            speechManager.onTrigger = {
+                [weak cameraManager] in
+
+                cameraManager?.capturePhoto()
+            }
+
             cameraManager.startCamera()
+
+            if scenePhase == .active {
+                speechManager.startListening()
+            }
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+
+            if newPhase == .active {
+
+                cameraManager.startCamera()
+                speechManager.startListening()
+
+            } else if newPhase == .background {
+
+                speechManager.stopListening()
+                cameraManager.stopCamera()
+            }
         }
         .onDisappear {
+
+            speechManager.stopListening()
             cameraManager.stopCamera()
         }
     }
