@@ -1,0 +1,280 @@
+
+import Foundation
+import Combine
+@preconcurrency import AVFoundation
+import Photos
+
+final class CameraManager: NSObject, ObservableObject,
+                           AVCapturePhotoCaptureDelegate,
+                           @unchecked Sendable {
+
+    let session = AVCaptureSession()
+
+    private let photoOutput = AVCapturePhotoOutput()
+
+    private let sessionQueue = DispatchQueue(
+        label: "camera.session"
+    )
+
+    private var isConfigured = false
+
+    @Published var isRunning = false
+    @Published var isCapturing = false
+    @Published var statusMessage = "カメラ起動待ち"
+
+    // MARK: - カメラ使用許可
+
+    func startCamera() {
+
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+
+        case .authorized:
+            configureAndStart()
+
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { granted in
+                if granted {
+                    self.configureAndStart()
+                } else {
+                    self.updateStatus("カメラの使用が許可されていません")
+                }
+            }
+
+        default:
+            updateStatus("設定からカメラを許可してください")
+        }
+    }
+
+    // MARK: - カメラ設定と起動
+
+    private func configureAndStart() {
+
+        sessionQueue.async {
+
+            if !self.isConfigured {
+
+                guard let camera = AVCaptureDevice.default(
+                    .builtInWideAngleCamera,
+                    for: .video,
+                    position: .front
+                ) else {
+                    self.updateStatus("内側カメラが見つかりません")
+                    return
+                }
+
+                do {
+                    let input = try AVCaptureDeviceInput(
+                        device: camera
+                    )
+
+                    self.session.beginConfiguration()
+                    self.session.sessionPreset = .photo
+
+                    guard self.session.canAddInput(input) else {
+                        self.session.commitConfiguration()
+                        self.updateStatus("カメラ入力の追加に失敗")
+                        return
+                    }
+
+                    self.session.addInput(input)
+
+                    guard self.session.canAddOutput(self.photoOutput) else {
+                        self.session.removeInput(input)
+                        self.session.commitConfiguration()
+                        self.updateStatus("写真出力の追加に失敗")
+                        return
+                    }
+
+                    self.session.addOutput(self.photoOutput)
+
+                    // 最大静止画解像度を設定
+                    let dimensions = camera.activeFormat
+                        .supportedMaxPhotoDimensions
+
+                    if let maxDimensions = dimensions.max(by: {
+                        Int64($0.width) * Int64($0.height)
+                        <
+                        Int64($1.width) * Int64($1.height)
+                    }) {
+                        self.photoOutput.maxPhotoDimensions =
+                            maxDimensions
+
+                        print(
+                            "最大静止画解像度: " +
+                            "\(maxDimensions.width) × " +
+                            "\(maxDimensions.height)"
+                        )
+                    }
+
+                    self.photoOutput.maxPhotoQualityPrioritization =
+                        .quality
+
+                    self.session.commitConfiguration()
+
+                    self.isConfigured = true
+
+                } catch {
+                    self.updateStatus(error.localizedDescription)
+                    return
+                }
+            }
+
+            if !self.session.isRunning {
+                self.session.startRunning()
+            }
+
+            let running = self.session.isRunning
+
+            DispatchQueue.main.async {
+                self.isRunning = running
+                self.statusMessage = running
+                    ? "撮影できます"
+                    : "カメラ起動失敗"
+            }
+        }
+    }
+
+    // MARK: - カメラ停止
+
+    func stopCamera() {
+
+        sessionQueue.async {
+
+            if self.session.isRunning {
+                self.session.stopRunning()
+            }
+
+            DispatchQueue.main.async {
+                self.isRunning = false
+            }
+        }
+    }
+
+    // MARK: - 写真撮影
+
+    func capturePhoto() {
+
+        guard isRunning, !isCapturing else {
+            return
+        }
+
+        isCapturing = true
+        statusMessage = "撮影中..."
+
+        sessionQueue.async {
+
+            guard self.session.isRunning else {
+                self.finishCapture("カメラが停止しています")
+                return
+            }
+
+            let settings = AVCapturePhotoSettings()
+
+            settings.maxPhotoDimensions =
+                self.photoOutput.maxPhotoDimensions
+
+            settings.photoQualityPrioritization = .quality
+            settings.flashMode = .off
+
+            // 縦向き撮影
+            if let connection = self.photoOutput.connection(
+                with: .video
+            ) {
+                if connection.isVideoRotationAngleSupported(90) {
+                    connection.videoRotationAngle = 90
+                }
+
+                if connection.isVideoMirroringSupported {
+                    connection.automaticallyAdjustsVideoMirroring =
+                        false
+                    connection.isVideoMirrored = true
+                }
+            }
+
+            self.photoOutput.capturePhoto(
+                with: settings,
+                delegate: self
+            )
+        }
+    }
+
+    // MARK: - 撮影結果の受け取り
+
+    func photoOutput(
+        _ output: AVCapturePhotoOutput,
+        didFinishProcessingPhoto photo: AVCapturePhoto,
+        error: Error?
+    ) {
+
+        if let error = error {
+            finishCapture(error.localizedDescription)
+            return
+        }
+
+        guard let imageData = photo.fileDataRepresentation() else {
+            finishCapture("画像データの取得に失敗")
+            return
+        }
+
+        print("撮影データサイズ: \(imageData.count) bytes")
+
+        savePhoto(imageData)
+    }
+
+    // MARK: - 写真アプリに保存
+
+    private func savePhoto(_ imageData: Data) {
+
+        updateStatus("写真を保存中...")
+
+        PHPhotoLibrary.requestAuthorization(
+            for: .addOnly
+        ) { status in
+
+            guard status == .authorized || status == .limited else {
+                self.finishCapture("写真の保存が許可されていません")
+                return
+            }
+
+            PHPhotoLibrary.shared().performChanges({
+
+                let request = PHAssetCreationRequest.forAsset()
+
+                request.addResource(
+                    with: .photo,
+                    data: imageData,
+                    options: nil
+                )
+
+            }) { success, error in
+
+                if success {
+                    self.finishCapture("写真を保存しました！")
+                } else {
+                    self.finishCapture(
+                        error?.localizedDescription
+                        ?? "保存に失敗しました"
+                    )
+                }
+            }
+        }
+    }
+
+    // MARK: - 状態表示
+
+    private func updateStatus(_ message: String) {
+
+        DispatchQueue.main.async {
+            self.statusMessage = message
+        }
+    }
+
+    private func finishCapture(_ message: String) {
+
+        DispatchQueue.main.async {
+            self.isCapturing = false
+            self.statusMessage = message
+        }
+    }
+}
+
