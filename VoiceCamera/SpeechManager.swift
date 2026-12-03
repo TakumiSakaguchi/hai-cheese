@@ -4,6 +4,119 @@ import Combine
 @preconcurrency import AVFoundation
 @preconcurrency import Speech
 
+// MARK: - 音声処理専用クラス
+
+private final class AudioController: @unchecked Sendable {
+
+    private let audioEngine = AVAudioEngine()
+
+    private let audioQueue = DispatchQueue(
+        label: "speech.audio",
+        qos: .userInitiated
+    )
+
+    private var tapInstalled = false
+
+    func start(
+        request: SFSpeechAudioBufferRecognitionRequest,
+        completion: @escaping @Sendable (String?) -> Void
+    ) {
+
+        audioQueue.async {
+
+            self.cleanUp()
+
+            do {
+
+                let audioSession =
+                    AVAudioSession.sharedInstance()
+
+                try audioSession.setCategory(
+                    .record,
+                    mode: .measurement,
+                    options: []
+                )
+
+                try audioSession.setActive(true)
+
+                let inputNode = self.audioEngine.inputNode
+
+                let format = inputNode.outputFormat(
+                    forBus: 0
+                )
+
+                guard format.sampleRate > 0,
+                      format.channelCount > 0 else {
+
+                    self.cleanUp()
+
+                    try? audioSession.setActive(false)
+
+                    completion("マイク入力を取得できません")
+                    return
+                }
+
+                inputNode.installTap(
+                    onBus: 0,
+                    bufferSize: 1024,
+                    format: format
+                ) { buffer, _ in
+
+                    request.append(buffer)
+                }
+
+                self.tapInstalled = true
+
+                self.audioEngine.prepare()
+
+                try self.audioEngine.start()
+
+                completion(nil)
+
+            } catch {
+
+                self.cleanUp()
+
+                try? AVAudioSession.sharedInstance()
+                    .setActive(false)
+
+                completion(error.localizedDescription)
+            }
+        }
+    }
+
+    func stop(deactivate: Bool = false) {
+
+        audioQueue.async {
+
+            self.cleanUp()
+
+            if deactivate {
+
+                try? AVAudioSession.sharedInstance()
+                    .setActive(
+                        false,
+                        options: .notifyOthersOnDeactivation
+                    )
+            }
+        }
+    }
+
+    private func cleanUp() {
+
+        audioEngine.stop()
+
+        if tapInstalled {
+
+            audioEngine.inputNode.removeTap(onBus: 0)
+
+            tapInstalled = false
+        }
+    }
+}
+
+// MARK: - 音声認識管理
+
 @MainActor
 final class SpeechManager: ObservableObject {
 
@@ -11,7 +124,7 @@ final class SpeechManager: ObservableObject {
         locale: Locale(identifier: "ja-JP")
     )
 
-    private let audioEngine = AVAudioEngine()
+    private let audioController = AudioController()
 
     private var recognitionRequest:
         SFSpeechAudioBufferRecognitionRequest?
@@ -19,16 +132,20 @@ final class SpeechManager: ObservableObject {
     private var recognitionTask:
         SFSpeechRecognitionTask?
 
-    private var tapInstalled = false
     private var shouldListen = false
+
     private var generation = 0
 
     private var lastTriggerTime = Date.distantPast
+
     private let cooldown: TimeInterval = 3.0
 
     @Published var recognizedText = ""
+
     @Published var isListening = false
+
     @Published var statusMessage = "音声認識待ち"
+
     @Published var recognitionMode = ""
 
     var onTrigger: (() -> Void)?
@@ -40,6 +157,7 @@ final class SpeechManager: ObservableObject {
         guard !shouldListen else { return }
 
         shouldListen = true
+
         generation += 1
 
         let currentGeneration = generation
@@ -53,12 +171,17 @@ final class SpeechManager: ObservableObject {
                 else { return }
 
                 guard status == .authorized else {
+
                     self.shouldListen = false
-                    self.statusMessage = "音声認識が許可されていません"
+
+                    self.statusMessage =
+                        "音声認識が許可されていません"
+
                     return
                 }
 
-                AVAudioApplication.requestRecordPermission { granted in
+                AVAudioApplication.requestRecordPermission {
+                    granted in
 
                     Task { @MainActor in
 
@@ -67,10 +190,15 @@ final class SpeechManager: ObservableObject {
                         else { return }
 
                         if granted {
+
                             self.beginRecognition()
+
                         } else {
+
                             self.shouldListen = false
-                            self.statusMessage = "マイクが許可されていません"
+
+                            self.statusMessage =
+                                "マイクが許可されていません"
                         }
                     }
                 }
@@ -89,8 +217,10 @@ final class SpeechManager: ObservableObject {
         guard let recognizer,
               recognizer.isAvailable else {
 
-            shouldListen = false
+            stopListening()
+
             statusMessage = "音声認識を利用できません"
+
             return
         }
 
@@ -106,107 +236,117 @@ final class SpeechManager: ObservableObject {
         ]
 
         // オンデバイス認識を優先
+
         if recognizer.supportsOnDeviceRecognition {
 
             request.requiresOnDeviceRecognition = true
+
             recognitionMode = "オンデバイス"
 
         } else {
 
             request.requiresOnDeviceRecognition = false
+
             recognitionMode = "ネットワーク利用の可能性あり"
         }
 
         recognitionRequest = request
 
-        do {
+        let currentGeneration = generation
 
-            let audioSession = AVAudioSession.sharedInstance()
+        statusMessage = "音声認識を準備中..."
 
-            try audioSession.setCategory(
-                .record,
-                mode: .measurement,
-                options: []
-            )
+        // 音声処理は専用キューで実行
 
-            try audioSession.setActive(true)
+        audioController.start(request: request) {
+            [weak self] errorMessage in
 
-            let inputNode = audioEngine.inputNode
+            Task { @MainActor in
 
-            let format = inputNode.outputFormat(forBus: 0)
+                guard let self,
+                      self.shouldListen,
+                      self.generation == currentGeneration
+                else { return }
 
-            guard format.sampleRate > 0,
-                  format.channelCount > 0 else {
+                if let errorMessage {
 
-                stopListening()
-                statusMessage = "マイク入力を取得できません"
-                return
-            }
+                    self.stopListening()
 
-            inputNode.installTap(
-                onBus: 0,
-                bufferSize: 1024,
-                format: format
-            ) { buffer, _ in
+                    self.statusMessage = errorMessage
 
-                request.append(buffer)
-            }
-
-            tapInstalled = true
-
-            audioEngine.prepare()
-            try audioEngine.start()
-
-            isListening = true
-            statusMessage = "ハイチーズと言ってください"
-
-            let currentGeneration = generation
-
-            recognitionTask = recognizer.recognitionTask(
-                with: request
-            ) { result, error in
-
-                let text = result?.bestTranscription.formattedString
-                let isFinal = result?.isFinal ?? false
-                let errorMessage = error?.localizedDescription
-
-                Task { @MainActor in
-
-                    guard self.shouldListen,
-                          self.generation == currentGeneration
-                    else { return }
-
-                    if let text {
-
-                        self.recognizedText = text
-
-                        if self.checkTrigger(text) {
-                            return
-                        }
-                    }
-
-                    if let errorMessage {
-
-                        self.stopListening()
-                        self.statusMessage = errorMessage
-
-                    } else if isFinal {
-
-                        self.restartRecognition(
-                            after: 0.3
-                        )
-                    }
+                    return
                 }
+
+                self.startRecognitionTask(
+                    request: request,
+                    generation: currentGeneration
+                )
             }
+        }
+    }
 
-            print("音声認識開始")
-            print("認識方式: \(recognitionMode)")
+    // MARK: - 認識タスク
 
-        } catch {
+    private func startRecognitionTask(
+        request: SFSpeechAudioBufferRecognitionRequest,
+        generation currentGeneration: Int
+    ) {
+
+        guard let recognizer else {
 
             stopListening()
-            statusMessage = error.localizedDescription
+
+            statusMessage = "音声認識を利用できません"
+
+            return
         }
+
+        isListening = true
+
+        statusMessage = "ハイチーズと言ってください"
+
+        recognitionTask = recognizer.recognitionTask(
+            with: request
+        ) { result, error in
+
+            let text =
+                result?.bestTranscription.formattedString
+
+            let isFinal = result?.isFinal ?? false
+
+            let errorMessage = error?.localizedDescription
+
+            Task { @MainActor in
+
+                guard self.shouldListen,
+                      self.generation == currentGeneration
+                else { return }
+
+                if let text {
+
+                    self.recognizedText = text
+
+                    if self.checkTrigger(text) {
+                        return
+                    }
+                }
+
+                if let errorMessage {
+
+                    self.stopListening()
+
+                    self.statusMessage = errorMessage
+
+                } else if isFinal {
+
+                    self.restartRecognition(after: 0.3)
+                }
+            }
+        }
+
+        print("音声認識開始")
+
+        print("認識方式: \(recognitionMode)")
     }
 
     // MARK: - キーワード検出
@@ -227,6 +367,7 @@ final class SpeechManager: ObservableObject {
             ?? text
 
         guard normalized.contains("ハイチーズ") else {
+
             return false
         }
 
@@ -235,6 +376,7 @@ final class SpeechManager: ObservableObject {
         )
 
         guard elapsed >= cooldown else {
+
             return false
         }
 
@@ -270,6 +412,7 @@ final class SpeechManager: ObservableObject {
             else { return }
 
             self.recognizedText = ""
+
             self.beginRecognition()
         }
     }
@@ -280,32 +423,25 @@ final class SpeechManager: ObservableObject {
 
         shouldListen = false
 
-        cleanUpRecognition()
-
-        try? AVAudioSession.sharedInstance().setActive(
-            false,
-            options: .notifyOthersOnDeactivation
-        )
+        cleanUpRecognition(deactivate: true)
 
         statusMessage = "音声認識停止中"
     }
 
-    private func cleanUpRecognition() {
+    private func cleanUpRecognition(
+        deactivate: Bool = false
+    ) {
 
         generation += 1
 
-        audioEngine.stop()
-
-        if tapInstalled {
-
-            audioEngine.inputNode.removeTap(onBus: 0)
-            tapInstalled = false
-        }
+        audioController.stop(deactivate: deactivate)
 
         recognitionRequest?.endAudio()
+
         recognitionTask?.cancel()
 
         recognitionRequest = nil
+
         recognitionTask = nil
 
         isListening = false
