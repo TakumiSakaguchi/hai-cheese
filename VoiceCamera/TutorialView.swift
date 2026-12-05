@@ -4,6 +4,9 @@ import SwiftUI
 struct TutorialView: View {
 
     @ObservedObject var speechManager: SpeechManager
+    @ObservedObject var permissionManager: PermissionManager
+
+    @Environment(\.scenePhase) private var scenePhase
 
     var onFinish: () -> Void
 
@@ -66,6 +69,35 @@ struct TutorialView: View {
             .easeInOut(duration: 0.25),
             value: speechManager.tutorialSucceeded
         )
+        .onChange(of: scenePhase) { _, newPhase in
+
+            if newPhase == .active {
+
+                permissionManager.refreshPermissions()
+
+                if page == 1 {
+
+                    startVoiceTestIfReady()
+
+                } else if page == 2 {
+
+                    if !permissionManager.allPermissionsGranted {
+
+                        speechManager.stopListening()
+
+                        page = 1
+
+                    } else if !speechManager.tutorialSucceeded {
+
+                        speechManager.startListening()
+                    }
+                }
+
+            } else if newPhase == .background {
+
+                speechManager.stopListening()
+            }
+        }
     }
 
 
@@ -288,13 +320,33 @@ struct TutorialView: View {
 
             } else if page == 1 {
 
-                primaryButton("音声認識テストへ") {
+                primaryButton("アクセスを許可する") {
 
-                    speechManager.startTutorialMode()
+                    Task {
 
-                    page = 2
+                        await permissionManager.requestPermissions()
 
-                    speechManager.startListening()
+                        startVoiceTestIfReady()
+                    }
+                }
+                .disabled(permissionManager.isRequesting)
+
+                if !permissionManager.deniedPermissions.isEmpty {
+
+                    primaryButton("設定を開く") {
+
+                        permissionManager.openSettings()
+                    }
+
+                    Text("必要なアクセスを設定から許可してください。")
+                        .font(.footnote)
+                        .foregroundStyle(.yellow)
+                }
+
+                if permissionManager.isRequesting {
+
+                    ProgressView()
+                        .tint(.white)
                 }
 
             } else {
@@ -327,6 +379,25 @@ struct TutorialView: View {
             }
         }
     }
+    
+    // MARK: - 権限確認後の音声テスト
+
+    private func startVoiceTestIfReady() {
+
+        permissionManager.refreshPermissions()
+
+        guard page == 1,
+              !permissionManager.isRequesting,
+              permissionManager.allPermissionsGranted,
+              scenePhase == .active
+        else { return }
+
+        speechManager.startTutorialMode()
+
+        page = 2
+
+        speechManager.startListening()
+    }
 
 
     // MARK: - 共通ボタン
@@ -357,7 +428,16 @@ struct TutorialView: View {
 
     TutorialView(
         speechManager: SpeechManager(),
+        permissionManager: PermissionManager(),
         onFinish: {}
     )
 }
 
+#Preview {
+
+    TutorialView(
+        speechManager: SpeechManager(),
+        permissionManager: PermissionManager(),
+        onFinish: {}
+    )
+}

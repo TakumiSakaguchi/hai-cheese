@@ -7,6 +7,7 @@ struct ContentView: View {
 
     @StateObject private var cameraManager = CameraManager()
     @StateObject private var speechManager = SpeechManager()
+    @StateObject private var permissionManager = PermissionManager()
 
     @Environment(\.scenePhase) private var scenePhase
 
@@ -21,30 +22,65 @@ struct ContentView: View {
         1.0, 1.5, 2.0
     ]
     
+    
     var body: some View {
 
         Group {
 
-            if hasCompletedTutorial {
-
-                cameraView
-
-            } else {
+            if !hasCompletedTutorial {
 
                 TutorialView(
                     speechManager: speechManager,
+                    permissionManager: permissionManager,
                     onFinish: {
 
                         speechManager.stopListening()
 
                         speechManager.finishTutorialMode()
 
+                        permissionManager.refreshPermissions()
+
                         hasCompletedTutorial = true
                     }
                 )
+
+            } else if permissionManager.allPermissionsGranted {
+
+                cameraView
+
+            } else {
+
+                PermissionErrorView(
+                    permissionManager: permissionManager
+                )
+            }
+        }
+        .onAppear {
+
+            permissionManager.refreshPermissions()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+
+            if newPhase == .active {
+
+                permissionManager.refreshPermissions()
+            }
+        }
+        .onChange(
+            of: permissionManager.allPermissionsGranted
+        ) { _, granted in
+
+            if !granted {
+
+                speechManager.stopListening()
+
+                cameraManager.stopCamera()
+
+                showPhotoPreview = false
             }
         }
     }
+
 
     private var cameraView: some View {
 
@@ -224,11 +260,7 @@ struct ContentView: View {
             isPresented: $showPhotoPreview,
             onDismiss: {
 
-                if scenePhase == .active {
-
-                    cameraManager.startCamera()
-                    speechManager.startListening()
-                }
+                startCameraIfReady()
             }
         ) {
 
@@ -281,6 +313,7 @@ struct ContentView: View {
             }
         }
 
+        
         // MARK: - アプリ起動
 
         .onAppear {
@@ -291,15 +324,7 @@ struct ContentView: View {
                 manager?.capturePhoto()
             }
 
-            if !showPhotoPreview {
-
-                cameraManager.startCamera()
-
-                if scenePhase == .active {
-
-                    speechManager.startListening()
-                }
-            }
+            startCameraIfReady()
         }
 
         // MARK: - アプリ状態の変化
@@ -308,11 +333,7 @@ struct ContentView: View {
 
             if newPhase == .active {
 
-                if !showPhotoPreview {
-
-                    cameraManager.startCamera()
-                    speechManager.startListening()
-                }
+                startCameraIfReady()
 
             } else if newPhase == .background {
 
@@ -326,7 +347,26 @@ struct ContentView: View {
             speechManager.stopListening()
             cameraManager.stopCamera()
         }
-    }
+
+        }
+
+
+        // MARK: - 権限確認後のカメラ起動
+
+        private func startCameraIfReady() {
+
+            permissionManager.refreshPermissions()
+
+            guard hasCompletedTutorial,
+                  permissionManager.allPermissionsGranted,
+                  scenePhase == .active,
+                  !showPhotoPreview
+            else { return }
+
+            cameraManager.startCamera()
+
+            speechManager.startListening()
+        }
 
     // MARK: - 倍率ボタン
 
