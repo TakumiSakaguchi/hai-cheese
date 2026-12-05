@@ -5,7 +5,7 @@ import Combine
 import Photos
 
 final class CameraManager: NSObject, ObservableObject,
-                           AVCapturePhotoCaptureDelegate,
+                           nonisolated AVCapturePhotoCaptureDelegate,
                            @unchecked Sendable {
 
     let session = AVCaptureSession()

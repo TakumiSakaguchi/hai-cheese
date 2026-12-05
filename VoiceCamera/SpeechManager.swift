@@ -303,7 +303,7 @@ final class SpeechManager: ObservableObject {
         audioController.start(request: request) {
             [weak self] errorMessage in
 
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
 
                 guard let self,
                       self.shouldListen,
