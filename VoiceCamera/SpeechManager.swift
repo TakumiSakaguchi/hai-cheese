@@ -161,6 +161,27 @@ final class SpeechManager: ObservableObject {
     @Published var recognitionMode = ""
 
     var onTrigger: (() -> Void)?
+    
+    // チュートリアル用
+    var isTutorialMode = false
+
+    @Published private(set) var tutorialSucceeded = false
+
+    func startTutorialMode() {
+
+        isTutorialMode = true
+
+        tutorialSucceeded = false
+    }
+
+    func finishTutorialMode() {
+
+        isTutorialMode = false
+
+        lastTriggerTime = Date.distantPast
+
+        recognizedText = ""
+    }
 
 
     // MARK: - 使用許可
@@ -392,6 +413,24 @@ final class SpeechManager: ObservableObject {
 
             return false
         }
+
+        // チュートリアルモード
+
+        if isTutorialMode {
+
+            if !tutorialSucceeded {
+
+                tutorialSucceeded = true
+
+                statusMessage = "音声認識に成功しました！"
+
+                print("チュートリアル音声認識成功")
+            }
+
+            return false
+        }
+
+        // 通常の撮影モード
 
         let elapsed = Date().timeIntervalSince(
             lastTriggerTime

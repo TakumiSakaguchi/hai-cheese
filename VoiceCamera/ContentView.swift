@@ -13,12 +13,40 @@ struct ContentView: View {
     @State private var pinchStartZoom: CGFloat? = nil
     @State private var showFlash = false
     @State private var showPhotoPreview = false
+    
+    @AppStorage("hasCompletedTutorial")
+    private var hasCompletedTutorial = false
 
     private let zoomOptions: [CGFloat] = [
         1.0, 1.5, 2.0
     ]
-
+    
     var body: some View {
+
+        Group {
+
+            if hasCompletedTutorial {
+
+                cameraView
+
+            } else {
+
+                TutorialView(
+                    speechManager: speechManager,
+                    onFinish: {
+
+                        speechManager.stopListening()
+
+                        speechManager.finishTutorialMode()
+
+                        hasCompletedTutorial = true
+                    }
+                )
+            }
+        }
+    }
+
+    private var cameraView: some View {
 
         VStack(spacing: 6) {
 
