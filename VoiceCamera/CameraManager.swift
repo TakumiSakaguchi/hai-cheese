@@ -20,6 +20,7 @@ final class CameraManager: NSObject, ObservableObject,
     private var captureStartTime: TimeInterval = 0
     
     private var cameraDevice: AVCaptureDevice?
+    private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
 
     private let maximumAppZoom: CGFloat = 3.0
 
@@ -36,6 +37,10 @@ final class CameraManager: NSObject, ObservableObject,
     // MARK: - カメラ使用許可
 
     func startCamera() {
+        
+        if !UIDevice.current.isGeneratingDeviceOrientationNotifications {
+            UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        }
 
         switch AVCaptureDevice.authorizationStatus(for: .video) {
 
@@ -144,6 +149,12 @@ final class CameraManager: NSObject, ObservableObject,
 
                     self.cameraDevice = camera
 
+                    self.rotationCoordinator =
+                        AVCaptureDevice.RotationCoordinator(
+                            device: camera,
+                            previewLayer: nil
+                        )
+
                     self.isConfigured = true
                     
 
@@ -230,6 +241,17 @@ final class CameraManager: NSObject, ObservableObject,
         }
     }
 
+    // MARK: - 撮影方向の取得
+
+    private func getPhotoRotationAngle() -> CGFloat {
+
+        let angle = rotationCoordinator?
+            .videoRotationAngleForHorizonLevelCapture ?? 90
+
+        return angle
+    }
+
+    
     // MARK: - 写真撮影
 
     func capturePhoto() {
@@ -242,6 +264,11 @@ final class CameraManager: NSObject, ObservableObject,
         statusMessage = "撮影中..."
 
         captureStartTime = ProcessInfo.processInfo.systemUptime
+
+        // 撮影時の端末の向きを取得
+        let rotationAngle = getPhotoRotationAngle()
+
+        print("撮影回転角度: \(rotationAngle)°")
 
         sessionQueue.async {
 
@@ -258,17 +285,23 @@ final class CameraManager: NSObject, ObservableObject,
             settings.photoQualityPrioritization = .quality
             settings.flashMode = .off
 
-            // 縦向き撮影
+            // 端末の向きに合わせて撮影
             if let connection = self.photoOutput.connection(
                 with: .video
             ) {
-                if connection.isVideoRotationAngleSupported(90) {
-                    connection.videoRotationAngle = 90
+
+                if connection.isVideoRotationAngleSupported(
+                    rotationAngle
+                ) {
+                    connection.videoRotationAngle = rotationAngle
                 }
 
+                // 内側カメラのミラー設定を維持
                 if connection.isVideoMirroringSupported {
+
                     connection.automaticallyAdjustsVideoMirroring =
                         false
+
                     connection.isVideoMirrored = true
                 }
             }
@@ -279,6 +312,7 @@ final class CameraManager: NSObject, ObservableObject,
             )
         }
     }
+
 
     // MARK: - 撮影結果の受け取り
 
