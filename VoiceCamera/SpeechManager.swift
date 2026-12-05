@@ -4,6 +4,7 @@ import Combine
 @preconcurrency import AVFoundation
 @preconcurrency import Speech
 
+
 // MARK: - 音声処理専用クラス
 
 private final class AudioController: @unchecked Sendable {
@@ -16,6 +17,9 @@ private final class AudioController: @unchecked Sendable {
     )
 
     private var tapInstalled = false
+
+
+    // MARK: - 音声入力開始
 
     func start(
         request: SFSpeechAudioBufferRecognitionRequest,
@@ -53,6 +57,7 @@ private final class AudioController: @unchecked Sendable {
                     try? audioSession.setActive(false)
 
                     completion("マイク入力を取得できません")
+
                     return
                 }
 
@@ -85,6 +90,9 @@ private final class AudioController: @unchecked Sendable {
         }
     }
 
+
+    // MARK: - 音声入力停止
+
     func stop(deactivate: Bool = false) {
 
         audioQueue.async {
@@ -102,6 +110,9 @@ private final class AudioController: @unchecked Sendable {
         }
     }
 
+
+    // MARK: - 音声入力の後処理
+
     private func cleanUp() {
 
         audioEngine.stop()
@@ -114,6 +125,7 @@ private final class AudioController: @unchecked Sendable {
         }
     }
 }
+
 
 // MARK: - 音声認識管理
 
@@ -149,6 +161,7 @@ final class SpeechManager: ObservableObject {
     @Published var recognitionMode = ""
 
     var onTrigger: (() -> Void)?
+
 
     // MARK: - 使用許可
 
@@ -206,6 +219,7 @@ final class SpeechManager: ObservableObject {
         }
     }
 
+
     // MARK: - 音声認識開始
 
     private func beginRecognition() {
@@ -256,6 +270,13 @@ final class SpeechManager: ObservableObject {
 
         statusMessage = "音声認識を準備中..."
 
+        // マイク起動前に認識タスクを作成
+
+        startRecognitionTask(
+            request: request,
+            generation: currentGeneration
+        )
+
         // 音声処理は専用キューで実行
 
         audioController.start(request: request) {
@@ -277,13 +298,18 @@ final class SpeechManager: ObservableObject {
                     return
                 }
 
-                self.startRecognitionTask(
-                    request: request,
-                    generation: currentGeneration
-                )
+                self.isListening = true
+
+                self.statusMessage =
+                    "ハイチーズと言ってください"
+
+                print("音声認識開始")
+
+                print("認識方式: \(self.recognitionMode)")
             }
         }
     }
+
 
     // MARK: - 認識タスク
 
@@ -300,10 +326,6 @@ final class SpeechManager: ObservableObject {
 
             return
         }
-
-        isListening = true
-
-        statusMessage = "ハイチーズと言ってください"
 
         recognitionTask = recognizer.recognitionTask(
             with: request
@@ -327,6 +349,7 @@ final class SpeechManager: ObservableObject {
                     self.recognizedText = text
 
                     if self.checkTrigger(text) {
+
                         return
                     }
                 }
@@ -337,17 +360,16 @@ final class SpeechManager: ObservableObject {
 
                     self.statusMessage = errorMessage
 
+                    print("音声認識エラー: \(errorMessage)")
+
                 } else if isFinal {
 
                     self.restartRecognition(after: 0.3)
                 }
             }
         }
-
-        print("音声認識開始")
-
-        print("認識方式: \(recognitionMode)")
     }
+
 
     // MARK: - キーワード検出
 
@@ -382,7 +404,7 @@ final class SpeechManager: ObservableObject {
 
         lastTriggerTime = Date()
 
-        print("撮影キーワード検出: \(text)")
+        print("撮影キーワード検出")
 
         onTrigger?()
 
@@ -392,6 +414,7 @@ final class SpeechManager: ObservableObject {
 
         return true
     }
+
 
     // MARK: - 音声認識の再開
 
@@ -417,6 +440,7 @@ final class SpeechManager: ObservableObject {
         }
     }
 
+
     // MARK: - 音声認識停止
 
     func stopListening() {
@@ -427,6 +451,9 @@ final class SpeechManager: ObservableObject {
 
         statusMessage = "音声認識停止中"
     }
+
+
+    // MARK: - 音声認識の後処理
 
     private func cleanUpRecognition(
         deactivate: Bool = false
