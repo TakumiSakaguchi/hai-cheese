@@ -318,9 +318,21 @@ struct TutorialView: View {
                     page = 1
                 }
 
+            
             } else if page == 1 {
 
+                Link(
+                    "プライバシーポリシー",
+                    destination: URL(
+                        string: "https://takumisakaguchi.github.io/hai-cheese-support/privacy.html"
+                    )!
+                )
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .underline()
+
                 primaryButton("アクセスを許可する") {
+
 
                     Task {
 

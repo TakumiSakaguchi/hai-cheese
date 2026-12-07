@@ -89,6 +89,17 @@ struct PermissionErrorView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .disabled(permissionManager.isRequesting)
+                
+                Link(
+                    "プライバシーポリシー",
+                    destination: URL(
+                        string: "https://takumisakaguchi.github.io/hai-cheese-support/privacy.html"
+                    )!
+                )
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .underline()
+
 
             }
             .padding(.horizontal, 28)

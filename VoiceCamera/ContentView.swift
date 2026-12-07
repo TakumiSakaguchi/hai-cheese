@@ -231,11 +231,39 @@ struct ContentView: View {
                             .foregroundStyle(.gray)
                     }
                     .frame(maxWidth: .infinity)
+                    
+                    // アプリ情報メニュー
 
-                    // 左右のバランスを維持
+                    Menu {
 
-                    Color.clear
-                        .frame(width: 40, height: 40)
+                        Link(destination: URL(
+                            string: "https://takumisakaguchi.github.io/hai-cheese-support/privacy.html"
+                        )!) {
+                            Label(
+                                "プライバシーポリシー",
+                                systemImage: "hand.raised"
+                            )
+                        }
+
+                        Link(destination: URL(
+                            string: "https://takumisakaguchi.github.io/hai-cheese-support/"
+                        )!) {
+                            Label(
+                                "サポートページ",
+                                systemImage: "questionmark.circle"
+                            )
+                        }
+
+                    } label: {
+
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 24))
+                            .foregroundStyle(.white)
+                            .frame(width: 40, height: 40)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("アプリ情報")
+
                 }
                 .padding(.horizontal, 12)
             }
