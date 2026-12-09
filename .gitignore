@@ -1,0 +1,25 @@
+# macOS
+.DS_Store
+
+# Xcode user settings
+xcuserdata/
+*.xcuserstate
+
+# Build files
+build/
+DerivedData/
+*.ipa
+*.dSYM
+*.dSYM.zip
+*.xcarchive
+
+# Certificates and private keys
+*.p12
+*.p8
+*.mobileprovision
+*.pem
+*.key
+
+# Environment variables
+.env
+.env.*
