@@ -187,7 +187,9 @@ For further information:
 
 ## 10. License
 
-License information is being prepared.
+This project is licensed under the MIT License.
+
+See the [LICENSE](LICENSE) file for details.
 
 ## 11. Author
 

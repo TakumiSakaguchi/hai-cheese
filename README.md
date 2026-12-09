@@ -178,7 +178,9 @@ AVCaptureDevice.RotationCoordinatorを利用し、端末の向きに応じた画
 
 ## 10. ライセンス / License
 
-ライセンス設定準備中。
+本プロジェクトはMIT Licenseのもとで公開されています。
+
+詳細は[LICENSE](LICENSE)をご確認ください。
 
 ## 11. 開発者 / Author
 
